@@ -1,0 +1,9 @@
+instance/
+venv/
+.venv/
+__pycache__/
+*.db*
+*.key
+.env*
+*.ics
+*.log

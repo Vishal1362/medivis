@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MediTrack · {{ (page or 'Welcome')|title }}</title>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script></head>
+<body data-user="{{g.uid or ''}}" data-day="{{g.today}}">
+{% macro csrf() %}<input type="hidden" name="token" value="{{session.token}}">{% endmacro %}
+{% macro brand() %}<a class="brand" href="/"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#067565"/><path d="M6 21h8l4-11 5 20 4-9h7" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/></svg>MediTrack</a>{% endmacro %}
+{% macro messages() %}{% for m in get_flashed_messages() %}<p class="notice" role="status">{{m}}</p>{% endfor %}{% endmacro %}
+{% if not g.user %}
+<main class="entry"><section>{{brand()}}<div class="art"></div><small>DAILY HEALTH JOURNAL</small>
+<h1>Your routine,<br>one day at a time.</h1><p>Plan medicine reminders, mark each dose and review your health records in one place.</p></section>
+<form class="panel" method="post">{{csrf()}}<h2>{{'Create account' if signup else 'Welcome back'}}</h2>{{messages()}}
+{% if signup %}<label>Your name<input name="name" required maxlength="40" autocomplete="name"></label>{% endif %}
+<label>Email address<input type="email" name="email" required autocomplete="email"></label>
+<label>Password<input type="password" name="password" required minlength="8" maxlength="128" placeholder="At least 8 characters" autocomplete="{{'new-password' if signup else 'current-password'}}"></label>
+<button>{{'Create account' if signup else 'Sign in'}}</button>
+<p>{% if signup %}Already registered? <a href="/login">Sign in</a>{% else %}New here? <a href="/register">Create account</a>{% endif %}</p>
+<aside>Student demo · Use fictional data only.</aside></form></main>
+{% else %}
+<header><nav>{{brand()}}<div>{% for key in ['today','medicines','health','history','profile'] %}<a class="{{'active' if page==key}}" href="/{{key if key!='today' else ''}}">{{key|title}}</a>{% endfor %}</div><form action="/save/logout" method="post">{{csrf()}}<button class="light">Sign out</button></form></nav></header>
+<main>{{messages()}}<div id="alert" role="alert" hidden></div>
+<div class="line"><div><small>{{ title|upper }} · IST</small><h1>{{'Hello, '+g.user.name.split()[0] if page=='today' else {'medicines':'Medicine schedules','history':'Daily history','health':'Health journal','profile':'My profile'}.get(page)}}</h1></div>
+{% if page in ['history','health'] %}<form class="line"><input type="date" aria-label="Select record date" name="day" value="{{day}}" max="{{g.today}}" min="1900-01-01"><button>View</button></form>
+{% elif page=='today' %}<a class="btn" href="/medicines">+ Add medicine</a>{% endif %}</div>
+{% set rec=records.get(day,{}) %}
+{% if page in ['today','history'] %}
+{% set taken=rows|selectattr('state','eq','Taken')|list|length %}
+{% if page=='today' %}<section class="hero line"><div><small>DAILY PROGRESS</small><h2>{{taken}} of {{rows|length}} doses taken</h2>
+{% set nxt=rows|selectattr('state','eq','Pending')|selectattr('clock','ge',clock)|first %}
+<p>{{'Next scheduled · '+nxt.clock+' IST' if nxt else 'No upcoming doses today'}}</p>
+<button id="notify" class="light">Enable alerts</button></div><div class="art"></div></section>{% endif %}
+<div class="grid"><section class="panel"><div class="line"><h2>Dose schedule</h2><a href="/medicines">Manage</a></div>
+{% for r in rows %}<article><div class="line"><b>{{r.clock}} &nbsp; {{r.name}}</b><span class="pill {{r.state}}">{{'Unrecorded' if r.state=='Pending' and day<g.today else r.state}}</span></div><p>{{r.dose}}</p>
+<form method="post" action="/save/log">{{csrf()}}<input type="hidden" name="mid" value="{{r.id}}"><input type="hidden" name="day" value="{{day}}">
+{% if page=='history' %}<input type="hidden" name="history" value="1">{% endif %}
+{% if r.state=='Pending' %}<button name="state" value="Taken">Mark taken</button> <button name="state" value="Missed" class="light">Missed</button>
+{% else %}<button name="state" value="Pending" class="light">Undo</button>{% endif %}</form></article>
+{% else %}<p>No medicine scheduled for this date.</p>{% endfor %}
+</section><div><section class="panel"><div class="line"><h2>Health summary</h2><a href="/health?day={{day}}">{{'Edit' if rec else 'Log health'}}</a></div>
+<div class="metrics">{% for k,label,u,limit in fields[:5] %}<div>{{label}}<strong>{{'%g'|format(rec[k]) if rec.get(k)!=none else '—'}} <em>{{u}}</em></strong></div>{% endfor %}<div>Blood pressure<strong>{{(rec.sys|string)+'/'+(rec.dia|string) if rec.get('sys')!=none else '—'}} <em>mmHg</em></strong></div></div></section>
+<section class="panel"><h2>Water · last 7 days</h2><div class="bars">
+{% set high=records.values()|map(attribute='water')|reject('none')|max|default(0) %}
+{% for d in week %}{% set v=records.get(d,{}).get('water') %}<div>{{v|int if v!=none else '–'}}<i style="height:{{(v or 0)*70/(high or 1)}}px"></i>{{d[8:]}}/{{d[5:7]}}</div>{% endfor %}</div><aside>Millilitres per day · Dash means no entry</aside></section></div></div>
+{% elif page=='medicines' %}
+<div class="grid"><form class="panel" method="post" action="/save/medicine">{{csrf()}}<h2>{{'Edit schedule' if edit else 'New daily reminder'}}</h2>
+<input type="hidden" name="mid" value="{{edit.id if edit else ''}}">
+<label>Medicine name<input name="name" value="{{edit.name if edit else ''}}" required maxlength="60"></label>
+<label>Prescribed dose and instructions<input name="dose" value="{{edit.dose if edit else ''}}" required maxlength="100"></label>
+<label>Daily time (IST)<input type="time" required name="clock" value="{{edit.clock if edit else ''}}"></label>
+<label>Start date<input type="date" required name="start" min="{{g.today}}" value="{{edit.start if edit and edit.start>g.today else g.today}}"></label>
+<label>Last date (optional)<input type="date" name="finish" min="{{g.today}}" value="{{edit.finish if edit and edit.finish!='9999-12-31' else ''}}"></label>
+<button>Save schedule</button> {% if edit %}<a href="/medicines">Cancel</a>{% endif %}
+<p>Use one schedule per daily time. Editing replaces the current plan from today. Earlier records stay in history.</p></form>
+<section class="panel"><h2>My medicines</h2>{% for m in plans %}<article><b>{{m.clock}} · {{m.name}}</b><p>{{m.dose}}<br>{{m.start}} → {{m.finish if m.finish!='9999-12-31' else 'Ongoing'}}</p>
+<form method="post" action="/save/stop" data-confirm="Stop this schedule? Previous records will remain.">{{csrf()}}<input type="hidden" name="mid" value="{{m.id}}"><a href="?edit={{m.id}}">Edit</a> · <a href="/calendar/{{m.id}}">Calendar (.ics)</a> &nbsp; <button class="light">Stop</button></form></article>{% else %}<p>Your saved reminders will appear here.</p>{% endfor %}
+<aside>Import a calendar file for separate device alerts. Verify the event and alarm in your calendar. Remove old events manually when changing or stopping schedules.</aside></section></div>
+{% elif page=='health' %}
+<section class="panel"><h2>Daily totals and readings</h2><p>Editing {{day}}. Leave unknown values blank. Enter both blood pressure numbers together.</p>
+<form method="post" action="/save/health">{{csrf()}}<input type="hidden" name="day" value="{{day}}"><div class="grid">{% for k,label,u,limit in fields %}<label>{{label}} ({{u}})<input name="{{k}}" type="number" min="0" max="{{limit}}" step="{{'any' if k in ['weight','sleep'] else '1'}}" value="{{rec[k] if rec.get(k)!=none else ''}}"></label>{% endfor %}</div><button>Save health record</button></form>
+{% if rec %}<form action="/save/clear" method="post" data-confirm="Delete this day's health readings?">{{csrf()}}<input type="hidden" name="day" value="{{day}}"><button class="light">Delete record</button></form>{% endif %}</section>
+{% else %}<form class="panel" action="/save/profile" method="post">{{csrf()}}<h2>{{g.user.email}}</h2><label>Display name<input required name="name" maxlength="40" value="{{g.user.name}}"></label><button>Save profile</button></form>{% endif %}
+<footer>India Standard Time (UTC+5:30) · Keep this page open and online for reminders. Browser alerts can be delayed or blocked. Use a backup alarm. This demo records your entries and provides no medical advice.</footer></main>
+{% endif %}</body></html>
